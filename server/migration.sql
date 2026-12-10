@@ -21,3 +21,8 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_lookup (ip, username, attempted_at)
 ) DEFAULT CHARSET=utf8mb4;
+
+-- ۳. کد ملی اختیاری خریدار روی فاکتور فروش (نسخه‌ی ۲.۶).
+--    api.php اگر این ستون نباشد خودش یک بار می‌سازد؛ اجرای دستی فقط برای اطمینان است
+--    (اگر خطای «Duplicate column» داد یعنی قبلاً ساخته شده و مشکلی نیست).
+ALTER TABLE phones ADD COLUMN buyer_national_id VARCHAR(10) NULL;
