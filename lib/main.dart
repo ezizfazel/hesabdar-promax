@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:printing/printing.dart';
 import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:local_auth/local_auth.dart';
@@ -14,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'api.dart';
 import 'invoice.dart';
+import 'invoice_screen.dart';
 
 const String serverUrl = String.fromEnvironment("API_URL", defaultValue: "https://promaxmobile.ir/api.php");
 const String appVersion = "2.8.0";
@@ -3064,11 +3064,42 @@ class _InventoryAndReportsScreenState extends State<InventoryAndReportsScreen> {
                 const Divider(),
                 _row("ادمین فروشنده:", "${item['sold_by_admin'] ?? 'مدیر اصلی'}"),
                 _row("نام خریدار:", "${item['buyer_name']} (${item['buyer_phone']})"),
+                if ((item['buyer_national_id'] ?? '').toString().trim().isNotEmpty) _row("کد ملی خریدار:", "${item['buyer_national_id']}"),
                 _row("قیمت فروش:", "${formatToman(item['sale_price'])} تومان"),
                 _row("روش تسویه:", "${item['payment_method']}"),
                 _row("مانده طلب:", "${formatToman(item['remaining_amount'])} تومان"),
               ],
               const SizedBox(height: 16),
+              Row(
+                children: [
+                  if (item['status'] == 'SOLD') ...[
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: PromaxColors.greenAction, minimumSize: const Size.fromHeight(44)),
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          InvoiceScreen.open(context, saleInvoiceFromRow(Map<String, dynamic>.from(item)));
+                        },
+                        icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                        label: const Text("فاکتور فروش", style: TextStyle(fontSize: 12)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        InvoiceScreen.open(context, purchaseInvoiceFromRow(Map<String, dynamic>.from(item)));
+                      },
+                      icon: const Icon(Icons.description_outlined, size: 18),
+                      label: const Text("رسید خرید", style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
@@ -3268,6 +3299,11 @@ class _BuyPhoneScreenState extends State<BuyPhoneScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("شناسه IMEI و مبلغ خرید الزامی هستند")));
       return;
     }
+    final nid = nIdCtl.text.trim();
+    if (nid.isNotEmpty && nid.length != 10) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("کد ملی باید ۱۰ رقم باشد (یا خالی بگذارید)")));
+      return;
+    }
     final cleanPrice = int.parse(priceCtl.text.replaceAll(',', ''));
     final now = Jalali.now();
     final timeNow = "${DateTime.now().hour}:${DateTime.now().minute.toString().padLeft(2, '0')}";
@@ -3295,35 +3331,35 @@ class _BuyPhoneScreenState extends State<BuyPhoneScreen> {
     final data = jsonDecode(res.body);
     if (!mounted) return;
     if (data['status'] == 'success') {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => Scaffold(
-            appBar: AppBar(title: const Text("پیش‌نمایش فاکتور رسمی")),
-            body: PdfPreview(
-              build: (format) => InvoiceHelper.createInvoice(
-                title: "رسید خرید کالا",
-                personName: nameCtl.text.isEmpty ? "مشتری متفرقه" : nameCtl.text,
-                phone: phoneCtl.text,
-                nationalId: nIdCtl.text,
-                brand: selectedBrand,
-                model: modelCtl.text,
-                imei: "${imeiCtl.text} ${imei2Ctl.text.isNotEmpty ? '/ ' + imei2Ctl.text : ''}",
-                totalPrice: cleanPrice,
-                paidPrice: cleanPrice,
-                remainingPrice: 0,
-                paymentMethod: "نقدی",
-                paymentDetails: "",
-                adminName: widget.adminData['full_name'],
-                description: descCtl.text,
-                registryStatus: selectedRegistry,
-                hamtaVerified: hamtaVerified,
-                isSale: false,
-              ),
-            ),
+      final receipt = InvoiceData(
+        kind: InvoiceKind.purchase,
+        number: data['phone_id'] != null ? 'PB-${data['phone_id']}' : 'PB-${DateTime.now().millisecondsSinceEpoch % 1000000}',
+        issuedAt: DateTime.now(),
+        personName: nameCtl.text.trim(),
+        personPhone: phoneCtl.text.trim(),
+        nationalId: nid,
+        items: [
+          InvoiceItem(
+            title: phoneTitle(selectedBrand, modelCtl.text),
+            imei1: imeiCtl.text.trim(),
+            imei2: imei2Ctl.text.trim(),
+            registryStatus: selectedRegistry,
+            hamtaVerified: hamtaVerified,
+            unitPrice: cleanPrice,
           ),
-        ),
+        ],
+        adminName: '${widget.adminData['full_name'] ?? ''}',
+        description: descCtl.text.trim(),
       );
+      await InvoiceScreen.open(context, receipt, justSaved: true, doneLabel: "ثبت خرید جدید");
+      if (!mounted) return;
+      // دستگاه ثبت شده؛ فرم برای خرید بعدی خالی می‌شود تا دوباره ثبت نشود
+      setState(() {
+        for (final c in [imeiCtl, imei2Ctl, modelCtl, priceCtl, nameCtl, phoneCtl, nIdCtl, descCtl]) {
+          c.clear();
+        }
+        hamtaVerified = true;
+      });
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['message'])));
     }
@@ -3373,7 +3409,7 @@ class _BuyPhoneScreenState extends State<BuyPhoneScreen> {
                 inputFormatters: [NationalIdFormatter()],
                 style: const TextStyle(fontSize: 14),
                 decoration: const InputDecoration(
-                  hintText: "کد ملی فروشنده (۱۰ رقم)",
+                  hintText: "کد ملی فروشنده (اختیاری)",
                   prefixIcon: Icon(Icons.badge_outlined, size: 20),
                 ),
               ),
@@ -3408,6 +3444,7 @@ class _SellPhoneScreenState extends State<SellPhoneScreen> {
   final payDetailsCtl = TextEditingController();
   final buyerNameCtl = TextEditingController();
   final buyerPhoneCtl = TextEditingController();
+  final buyerNidCtl = TextEditingController();
   final descCtl = TextEditingController();
   String selectedMethod = 'نقدی';
   String selectedRegistry = registryOptions[0];
@@ -3447,6 +3484,14 @@ class _SellPhoneScreenState extends State<SellPhoneScreen> {
       return;
     }
 
+    final String buyerNid = buyerNidCtl.text.trim();
+    if (buyerNid.isNotEmpty && buyerNid.length != 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("کد ملی خریدار باید ۱۰ رقم باشد (یا خالی بگذارید)")),
+      );
+      return;
+    }
+
     final String cleanPaidStr = paidCtl.text.replaceAll(',', '').trim();
     final int paid = cleanPaidStr.isNotEmpty ? (int.tryParse(cleanPaidStr) ?? total) : total;
 
@@ -3467,6 +3512,7 @@ class _SellPhoneScreenState extends State<SellPhoneScreen> {
           "payment_details": payDetailsCtl.text.trim(),
           "buyer_name": buyerNameCtl.text.trim().isEmpty ? "مشتری متفرقه" : buyerNameCtl.text.trim(),
           "buyer_phone": buyerPhoneCtl.text.trim(),
+          "buyer_national_id": buyerNid,
           "description": descCtl.text.trim(),
           "registry_status": selectedRegistry,
           "hamta_verified": hamtaVerified ? 1 : 0,
@@ -3482,39 +3528,44 @@ class _SellPhoneScreenState extends State<SellPhoneScreen> {
       if (!mounted) return;
 
       if (data['status'] == 'success') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("فروش دستگاه با موفقیت ثبت شد")),
+        // سرورِ جدید مدل و سریال واقعی دستگاه را برمی‌گرداند؛ با سرور قدیمی فقط IMEI وارد‌شده
+        final phone = data['phone'] is Map ? Map<String, dynamic>.from(data['phone']) : <String, dynamic>{};
+        final invoice = InvoiceData(
+          kind: InvoiceKind.sale,
+          number: phone['id'] != null ? 'PS-${phone['id']}' : 'PS-${DateTime.now().millisecondsSinceEpoch % 1000000}',
+          issuedAt: DateTime.now(),
+          personName: buyerNameCtl.text.trim(),
+          personPhone: buyerPhoneCtl.text.trim(),
+          nationalId: buyerNid,
+          items: [
+            InvoiceItem(
+              title: phoneTitle(phone['brand'], phone['model']),
+              imei1: (phone['imei'] ?? cleanImei).toString(),
+              imei2: (phone['imei2'] ?? '').toString(),
+              registryStatus: selectedRegistry,
+              hamtaVerified: hamtaVerified,
+              unitPrice: total,
+            ),
+          ],
+          paid: paid,
+          paymentMethod: selectedMethod,
+          paymentDetails: payDetailsCtl.text.trim(),
+          creditDue: total - paid > 0 ? (creditDueShamsi ?? '') : '',
+          adminName: '${widget.adminData['full_name'] ?? ''}',
+          description: descCtl.text.trim(),
         );
 
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => Scaffold(
-              appBar: AppBar(title: const Text("پیش‌نمایش فاکتور رسمی")),
-              body: PdfPreview(
-                build: (format) => InvoiceHelper.createInvoice(
-                  title: "فاکتور رسمی فروش کالا",
-                  personName: buyerNameCtl.text.isEmpty ? "مشتری فروشگاه" : buyerNameCtl.text,
-                  phone: buyerPhoneCtl.text,
-                  nationalId: "-",
-                  brand: "تلفن همراه",
-                  model: "فروخته‌شده",
-                  imei: cleanImei,
-                  totalPrice: total,
-                  paidPrice: paid,
-                  remainingPrice: total - paid,
-                  paymentMethod: selectedMethod,
-                  paymentDetails: payDetailsCtl.text,
-                  adminName: widget.adminData['full_name'],
-                  description: descCtl.text,
-                  registryStatus: selectedRegistry,
-                  hamtaVerified: hamtaVerified,
-                  isSale: true,
-                ),
-              ),
-            ),
-          ),
-        );
+        await InvoiceScreen.open(context, invoice, justSaved: true, doneLabel: "ثبت فروش جدید");
+        if (!mounted) return;
+        // فروش ثبت شده؛ فرم خالی می‌شود تا همان دستگاه دوباره فروخته نشود
+        setState(() {
+          for (final c in [imeiCtl, priceCtl, paidCtl, payDetailsCtl, buyerNameCtl, buyerPhoneCtl, buyerNidCtl, descCtl]) {
+            c.clear();
+          }
+          selectedMethod = 'نقدی';
+          creditDueShamsi = null;
+          hamtaVerified = true;
+        });
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(data['message'] ?? "خطا در ثبت فروش کالا")),
@@ -3645,6 +3696,18 @@ class _SellPhoneScreenState extends State<SellPhoneScreen> {
             children: [
               _buildInput(controller: buyerNameCtl, hint: "نام خریدار", prefixIcon: Icons.person_outline),
               _buildInput(controller: buyerPhoneCtl, hint: "شماره تماس خریدار", prefixIcon: Icons.phone_outlined, isPhone: true),
+              TextField(
+                controller: buyerNidCtl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [NationalIdFormatter()],
+                style: const TextStyle(fontSize: 14),
+                decoration: const InputDecoration(
+                  hintText: "کد ملی خریدار (اختیاری)",
+                  helperText: "اگر خالی بماند روی فاکتور چاپ نمی‌شود",
+                  prefixIcon: Icon(Icons.badge_outlined, size: 20),
+                ),
+              ),
+              _buildInput(controller: descCtl, hint: "توضیحات فاکتور (اختیاری)", prefixIcon: Icons.note_alt_outlined),
             ],
           ),
           const SizedBox(height: 4),

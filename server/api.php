@@ -571,6 +571,8 @@ if ($action === 'sell_phone') {
         $regStatus = $conn->real_escape_string($data['registry_status'] ?? 'شرکتی با گارانتی');
         $hamta = !empty($data['hamta_verified']) ? 1 : 0;
         $creditDueShamsi = $conn->real_escape_string($data['credit_due_shamsi'] ?? '');
+        // کد ملی خریدار اختیاری است؛ فقط رقم‌ها و حداکثر ۱۰ رقم
+        $buyerNid = substr(preg_replace('/[^0-9]/', '', (string)($data['buyer_national_id'] ?? '')), 0, 10);
 
         if (empty($imei)) {
             echo json_encode(["status" => "error", "message" => "شناسه IMEI دستگاه الزامی است"], JSON_UNESCAPED_UNICODE);
@@ -616,6 +618,14 @@ if ($action === 'sell_phone') {
             $updateFields[] = "credit_due_shamsi = '$creditDueShamsi'";
         }
 
+        // ستون کد ملی خریدار (برای فاکتور) — اگر هنوز ساخته نشده یک بار ساخته می‌شود
+        if (!columnExists($conn, 'phones', 'buyer_national_id')) {
+            @$conn->query("ALTER TABLE phones ADD COLUMN buyer_national_id VARCHAR(10) NULL");
+        }
+        if (columnExists($conn, 'phones', 'buyer_national_id')) {
+            $updateFields[] = "buyer_national_id = '$buyerNid'";
+        }
+
         // شرط status از فروش هم‌زمان یک دستگاه توسط دو نفر جلوگیری می‌کند
         $sql = "UPDATE phones SET " . implode(", ", $updateFields) . " WHERE id = $phoneId AND status = 'IN_STOCK'";
 
@@ -629,6 +639,15 @@ if ($action === 'sell_phone') {
                 "status" => "success",
                 "profit" => $calculatedProfit,
                 "remaining" => $remaining,
+                // برای ساخت فاکتور در اپ (مدل و سریال واقعی دستگاه)
+                "phone" => [
+                    "id" => $phoneId,
+                    "brand" => $phoneRow['brand'] ?? '',
+                    "model" => $phoneRow['model'] ?? '',
+                    "imei" => $phoneRow['imei'] ?? '',
+                    "imei2" => $phoneRow['imei2'] ?? '',
+                ],
+                "sold_at" => date('Y-m-d H:i:s'),
                 "message" => "فروش دستگاه با موفقیت ثبت شد"
             ], JSON_UNESCAPED_UNICODE);
         } else {
@@ -669,11 +688,12 @@ if ($action === 'buy_phone') {
     $stmtPhone->bind_param("sssssississ", $imei, $imei2, $brand, $model, $customerId, $purchasePrice, $desc, $regStatus, $hamta, $entryTime, $adminName);
 
     if ($stmtPhone->execute()) {
+        $phoneId = (int)$conn->insert_id;
         if (columnExists($conn, 'store_treasury', 'bank_balance')) {
             $conn->query("UPDATE store_treasury SET bank_balance = bank_balance - $purchasePrice WHERE id = 1");
         }
         addLog($conn, $adminName, 'خرید کالا', "ثبت دستگاه $brand $model به مبلغ $purchasePrice ت");
-        echo json_encode(["status" => "success", "message" => "دستگاه در انبار ثبت شد"], JSON_UNESCAPED_UNICODE);
+        echo json_encode(["status" => "success", "phone_id" => $phoneId, "message" => "دستگاه در انبار ثبت شد"], JSON_UNESCAPED_UNICODE);
     } else {
         echo json_encode(["status" => "error", "message" => "شناسه IMEI تکراری است"], JSON_UNESCAPED_UNICODE);
     }
