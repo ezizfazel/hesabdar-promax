@@ -56,6 +56,30 @@ class Api {
     return res;
   }
 
+  /// درخواست به گفتگوی سایت. عمداً با 401 کاربر را از اپ بیرون نمی‌کند،
+  /// چون مشکل افزونه‌ی گفتگو نباید بقیه‌ی حسابدار را از کار بیندازد.
+  static Future<Map<String, dynamic>> chat(Uri url, Map<String, dynamic> body, {List<int>? file, String fileName = 'photo.jpg'}) async {
+    try {
+      http.Response res;
+      if (file != null) {
+        final q = http.MultipartRequest('POST', url);
+        q.headers.addAll(_headers()..remove('Content-Type'));
+        body.forEach((k, v) => q.fields[k] = '$v');
+        q.files.add(http.MultipartFile.fromBytes('file', file, filename: fileName));
+        res = await http.Response.fromStream(await q.send().timeout(const Duration(minutes: 2)));
+      } else {
+        res = await http.post(url, headers: _headers(), body: jsonEncode(body)).timeout(timeout);
+      }
+      final d = jsonDecode(utf8.decode(res.bodyBytes));
+      if (d is Map<String, dynamic>) return {'code': res.statusCode, ...d};
+      return {'ok': false, 'code': res.statusCode, 'msg': 'جواب سرور درست نبود.'};
+    } on FormatException {
+      return {'ok': false, 'code': 404, 'msg': 'گفتگو هنوز روی سایت نصب نشده است.'};
+    } catch (_) {
+      return {'ok': false, 'code': 0, 'msg': 'اینترنت قطع است.'};
+    }
+  }
+
   static void _checkUnauthorized(http.Response res) {
     if (res.statusCode != 401 || _redirecting) return;
     _redirecting = true;
