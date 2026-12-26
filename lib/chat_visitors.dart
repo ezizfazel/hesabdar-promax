@@ -77,7 +77,9 @@ class VisitorTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = v['dev'] as Map? ?? {}, page = '${(v['page'] as List)[0]}';
-    final more = [v['src'], d['m'], if ((v['cart'] as int) > 0) 'سبد: ${faDigits(v['cart'])}', if ((v['chat'] as int) > 0) 'گفتگو دارد'].where((x) => x != null && '$x'.isNotEmpty).join('، ');
+    final un = v['un'] as int? ?? 0, msgs = v['msgs'] as int?;
+    final talk = (v['chat'] as int) == 0 ? '' : (msgs == null ? 'گفتگو دارد' : (msgs > 0 ? '${faDigits(msgs)} پیام داده' : 'هنوز جواب نداده'));
+    final more = [talk, v['src'], d['m'], if ((v['cart'] as int) > 0) 'سبد: ${faDigits(v['cart'])}'].where((x) => x != null && '$x'.isNotEmpty).join('، ');
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),
@@ -90,7 +92,11 @@ class VisitorTile extends StatelessWidget {
           Text(_dur(_now() - (v['since'] as int)), style: const TextStyle(fontSize: 12, color: PromaxColors.textMuted)),
         ]),
         subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final x in [page.isEmpty ? 'صفحه‌ی اصلی' : page, more]) Text(x, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, height: 1.7)),
+          Row(children: [
+            Expanded(child: Text(page.isEmpty ? 'صفحه‌ی اصلی' : page, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, height: 1.7))),
+            if (un > 0) Semantics(label: 'پیام خوانده‌نشده', child: Badge(backgroundColor: PromaxColors.alertText, label: Text(faDigits(un), style: const TextStyle(fontSize: 12)))),
+          ]),
+          Text(more, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, height: 1.7, color: un > 0 ? PromaxColors.textMain : null, fontWeight: un > 0 ? FontWeight.w600 : null)),
         ]),
       ),
     );
