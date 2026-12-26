@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -618,14 +618,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver, _P
 
   Future<void> _file() async {
     try {
-      final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'docx', 'xlsx', 'jpg', 'jpeg', 'png', 'webp'], withData: true);
-      final f = r?.files.single;
-      if (f?.bytes == null || !mounted) return;
-      if (f!.size > 10485760) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('حجم فایل باید کمتر از ۱۰ مگابایت باشد.')));
+      final f = await openFile(acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'فایل',
+          extensions: ['pdf', 'docx', 'xlsx', 'jpg', 'jpeg', 'png', 'webp'],
+          mimeTypes: ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'image/jpeg', 'image/png', 'image/webp'],
+        ),
+      ]);
+      if (f == null || !mounted) return;
+      if (await f.length() > 10485760) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('حجم فایل باید کمتر از ۱۰ مگابایت باشد.')));
         return;
       }
-      _push(_Pending(chatKey(), f.name, file: f.bytes, name: f.name, re: _reply));
+      final b = await f.readAsBytes();
+      if (mounted) _push(_Pending(chatKey(), f.name, file: b, name: f.name, re: _reply));
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('فایل باز نشد.')));
     }

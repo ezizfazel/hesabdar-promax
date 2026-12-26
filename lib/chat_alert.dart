@@ -75,7 +75,7 @@ class ChatAlert {
   static Future<void> initPlugin() async {
     if (_ready || kIsWeb) return;
     _ready = true;
-    await _n.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')), onDidReceiveNotificationResponse: (r) => _tap(r.payload));
+    await _n.initialize(settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')), onDidReceiveNotificationResponse: (r) => _tap(r.payload));
   }
 
   static void _tap(String? payload) {
@@ -123,10 +123,10 @@ class ChatAlert {
       Int64List.fromList([0, 500, 200, 500, 200, 500]),
     ][p.vibrate];
     await _n.show(
-      id,
-      title,
-      body,
-      NotificationDetails(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           'chat_${p.sound}_${p.vibrate}',
           'پیام مشتری (${alertSounds[p.sound]})',
