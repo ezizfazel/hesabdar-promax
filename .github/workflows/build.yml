@@ -66,8 +66,18 @@ jobs:
       - name: Resolve Dependencies
         run: flutter pub get
 
+      # امضای ثابت: نسخه‌ی تازه روی قبلی نصب می‌شود. راهنما: docs/SIGNING.md
+      - name: Prepare signing key
+        env:
+          PROMAX_SIGN_KEY: ${{ secrets.PROMAX_SIGN_KEY }}
+        run: .github/sign.sh setup
+
+      # شماره‌ی ساخت همیشه بالا می‌رود تا اندروید نسخه‌ی تازه را بشناسد
       - name: Build APK
-        run: flutter build apk --release
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      - name: Check signature
+        run: .github/sign.sh check build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
