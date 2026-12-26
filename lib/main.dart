@@ -12,6 +12,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'api.dart';
+import 'chat.dart';
+import 'chat_alert.dart';
 import 'invoice.dart';
 import 'invoice_screen.dart';
 
@@ -1084,10 +1086,12 @@ class MainNavigationScreen extends StatefulWidget {
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
 }
 
-class _MainNavigationScreenState extends State<MainNavigationScreen> {
+class _MainNavigationScreenState extends State<MainNavigationScreen> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _currentIndex = 0;
   List<dynamic> notifications = [];
+  int chatUnread = 0;
+  Timer? _chatTimer;
 
   bool hasAccess(String section) {
     if (widget.adminData['role'] == 'super_admin') return true;
@@ -1099,6 +1103,56 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   void initState() {
     super.initState();
     loadNotifications();
+    // کارمندی که فقط دسترسی گفتگو دارد مستقیم همان‌جا وارد می‌شود
+    if (widget.adminData['role'] != 'super_admin' && '${widget.adminData['permissions'] ?? ''}'.trim() == 'chat') _currentIndex = 5;
+    WidgetsBinding.instance.addObserver(this);
+    if (hasAccess('chat')) {
+      ChatAlert.onOpen = _openChatFromAlert;
+      ChatAlert.startInApp().catchError((_) {});
+      if (ChatAlert.pending > 0) WidgetsBinding.instance.addPostFrameCallback((_) => _openChatFromAlert(ChatAlert.pending));
+    }
+    _watchChat();
+  }
+
+  @override
+  void dispose() {
+    ChatAlert.onOpen = null;
+    _chatTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _chatTimer?.cancel();
+    if (state == AppLifecycleState.resumed) _watchChat();
+  }
+
+  void _openChatFromAlert(int id) {
+    ChatAlert.pending = 0;
+    if (!mounted || id == 0 || ChatAlert.openChat == id) return;
+    setState(() => _currentIndex = 5);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(id: id, title: 'گفتگو')));
+  }
+
+  /// تعداد گفتگوهای بی‌جواب برای نشان روی منو؛ فقط وقتی اپ باز است.
+  Future<void> _watchChat() async {
+    _chatTimer?.cancel();
+    if (!hasAccess('chat')) return;
+    final d = await Api.chat(chatUrl, {'a': 'o_count'});
+    if (!mounted) return;
+    if (d['ok'] == true) {
+      _setChatUnread(d['n'] as int);
+      ChatAlert.onCount(d).catchError((_) => false);
+    }
+    _chatTimer?.cancel();
+    _chatTimer = Timer(Duration(seconds: d['ok'] == true ? 12 : 120), _watchChat);
+  }
+
+  void _setChatUnread(int n) {
+    if (n == chatUnread || !mounted) return;
+    if (n > chatUnread) HapticFeedback.mediumImpact();
+    setState(() => chatUnread = n);
   }
 
   Future<void> loadNotifications() async {
@@ -1320,6 +1374,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 CheckboxListTile(title: const Text("فروش گوشی"), value: perms.contains('sell'), onChanged: (v) => setDState(() => v! ? perms.add('sell') : perms.remove('sell'))),
                 CheckboxListTile(title: const Text("انبار گوشی"), value: perms.contains('inventory'), onChanged: (v) => setDState(() => v! ? perms.add('inventory') : perms.remove('inventory'))),
                 CheckboxListTile(title: const Text("اکسسوری"), value: perms.contains('accessories'), onChanged: (v) => setDState(() => v! ? perms.add('accessories') : perms.remove('accessories'))),
+                CheckboxListTile(title: const Text("گفتگو با مشتری‌های سایت"), value: perms.contains('chat'), onChanged: (v) => setDState(() => v! ? perms.add('chat') : perms.remove('chat'))),
               ],
             ),
           ),
@@ -1395,6 +1450,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               CheckboxListTile(title: const Text("فروش گوشی"), value: perms.contains('sell'), onChanged: (v) => setDState(() => v! ? perms.add('sell') : perms.remove('sell'))),
               CheckboxListTile(title: const Text("انبار و سفارش‌ها"), value: perms.contains('inventory'), onChanged: (v) => setDState(() => v! ? perms.add('inventory') : perms.remove('inventory'))),
               CheckboxListTile(title: const Text("لوازم جانبی و اکسسوری"), value: perms.contains('accessories'), onChanged: (v) => setDState(() => v! ? perms.add('accessories') : perms.remove('accessories'))),
+                CheckboxListTile(title: const Text("گفتگو با مشتری‌های سایت"), value: perms.contains('chat'), onChanged: (v) => setDState(() => v! ? perms.add('chat') : perms.remove('chat'))),
             ],
           ),
           actions: [
@@ -1486,6 +1542,17 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       hasAccess('accessories')
           ? AccessoriesScreen(adminData: widget.adminData, openDrawer: () => _scaffoldKey.currentState?.openDrawer(), onNotificationTap: _showNotificationsSheet, onSecurityTap: isSuperAdmin ? _showAdminManagementPanel : null, notificationCount: notifications.length)
           : const Scaffold(body: Center(child: Text("شما به بخش اکسسوری دسترسی ندارید"))),
+      if (hasAccess('chat'))
+        PromaxPageLayout(
+          title: "گفتگوها",
+          adminName: widget.adminData['full_name'] ?? '',
+          subtitle: "پیام مشتری‌های سایت",
+          openDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+          onNotificationTap: _showNotificationsSheet,
+          onSecurityTap: isSuperAdmin ? _showAdminManagementPanel : null,
+          notificationCount: notifications.length,
+          body: ChatListScreen(onUnread: _setChatUnread),
+        ),
     ];
 
     return Scaffold(
@@ -1642,6 +1709,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               _navItem(icon: Icons.point_of_sale_rounded, label: "فروش", index: 2),
               _navItem(icon: Icons.inventory_2_outlined, label: "انبار", index: 3),
               _navItem(icon: Icons.headphones_outlined, label: "جانبی", index: 4),
+              if (hasAccess('chat')) _navItem(icon: Icons.forum_outlined, label: "گفتگو", index: 5, badge: chatUnread),
             ],
           ),
         ),
@@ -1856,7 +1924,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     );
   }
 
-  Widget _navItem({required IconData icon, required String label, required int index}) {
+  Widget _navItem({required IconData icon, required String label, required int index, int badge = 0}) {
     final isSelected = _currentIndex == index;
     final color = isSelected ? PromaxColors.blueAction : const Color(0xFF94A3B8);
     return Expanded(
@@ -1875,7 +1943,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                 color: isSelected ? const Color(0xFFE8EFFE) : Colors.transparent,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Icon(icon, color: color, size: 23),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Badge(
+                  isLabelVisible: badge > 0,
+                  backgroundColor: PromaxColors.alertText,
+                  label: Text(badge > 99 ? '۹۹+' : faDigits(badge)),
+                  child: Icon(icon, color: color, size: 23),
+                ),
+              ),
             ),
             const SizedBox(height: 3),
             Text(label, style: TextStyle(fontSize: 11, fontWeight: isSelected ? FontWeight.bold : FontWeight.w500, color: isSelected ? PromaxColors.blueAction : PromaxColors.textMuted)),
