@@ -40,7 +40,8 @@ jobs:
           cp assets/sounds/*.ogg android/app/src/main/res/raw/
           echo '<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/*"/>' > android/app/src/main/res/raw/keep.xml
           # لازمه‌ی کتابخانه‌ی اعلان
-          printf '\nandroid { compileOptions { isCoreLibraryDesugaringEnabled = true } }\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n' >> android/app/build.gradle.kts
+          # lint اندروید روی image_picker_android از کار می‌افتد (باگ خود lint)؛ روی خروجی اثری ندارد
+          printf '\nandroid { compileOptions { isCoreLibraryDesugaringEnabled = true }\n lint { checkReleaseBuilds = false } }\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n' >> android/app/build.gradle.kts
 
           # بازنویسی مستقیم و استاندارد MainActivity.kt برای حل خطای FragmentActivity
           KT_DIR="android/app/src/main/kotlin/com/promax/hesabdar/hesabdar_promax"
